@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
   AlertCircle,
+  ArrowLeft,
   Calendar,
   CheckCircle2,
   Database,
@@ -70,6 +71,7 @@ export function AdminDashboardClient({ initialAdmin, initialData }: Props) {
   const [search, setSearch] = useState('')
   const [modeFilter, setModeFilter] = useState<'all' | 'auto' | 'manual'>('all')
   const [refreshing, setRefreshing] = useState(false)
+  const [loggingOut, setLoggingOut] = useState(false)
   const [selectedParty, setSelectedParty] = useState<AdminPartyRow | null>(null)
   const [partyToDelete, setPartyToDelete] = useState<AdminPartyRow | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -124,11 +126,21 @@ export function AdminDashboardClient({ initialAdmin, initialData }: Props) {
   }
 
   const handleLogout = async () => {
-    await fetch('/api/admin/logout', { method: 'POST' })
+    setLoggingOut(true)
+    try {
+      await fetch('/api/admin/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+      })
+    } catch {
+      // Proceed with redirect even if network hiccups
+    }
     setAdmin(null)
     setData(null)
     setSelectedParty(null)
     setPartyToDelete(null)
+    window.location.assign('/')
   }
 
   const handleDeleteParty = async () => {
@@ -293,6 +305,16 @@ export function AdminDashboardClient({ initialAdmin, initialData }: Props) {
                   {loggingIn ? 'Memverifikasi...' : 'Masuk ke Admin Console'}
                 </Button>
               </form>
+
+              <div className="mt-5 border-t border-line pt-4 text-center">
+                <Link
+                  href="/"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-muted transition-colors hover:text-ink"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Kembali ke Beranda
+                </Link>
+              </div>
             </div>
           </div>
         </main>
@@ -336,13 +358,20 @@ export function AdminDashboardClient({ initialAdmin, initialData }: Props) {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href="/"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-ink transition-colors hover:bg-recessed"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Beranda
+              </Link>
               <Button variant="outline" size="sm" onClick={loadOverview} disabled={refreshing}>
                 <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
                 Refresh
               </Button>
-              <Button variant="ghost" size="sm" onClick={handleLogout}>
+              <Button variant="ghost" size="sm" onClick={handleLogout} disabled={loggingOut}>
                 <LogOut className="h-3.5 w-3.5" />
-                Logout
+                {loggingOut ? 'Keluar...' : 'Logout'}
               </Button>
             </div>
           </div>
