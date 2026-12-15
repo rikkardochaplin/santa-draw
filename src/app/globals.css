@@ -1,0 +1,130 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-serif: var(--font-fraunces), Georgia, Cambria, "Times New Roman", serif;
+  --font-sans: var(--font-jakarta), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-recessed: var(--bg-recessed);
+  --color-ink: var(--ink);
+  --color-muted: var(--ink-muted);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-crimson: var(--crimson);
+  --color-crimson-hover: var(--crimson-hover);
+  --color-crimson-soft: var(--crimson-soft);
+  --color-pine: var(--pine);
+  --color-pine-soft: var(--pine-soft);
+  --color-brass: var(--brass);
+  --color-brass-soft: var(--brass-soft);
+}
+
+:root {
+  --bg-canvas: #faf7f2;
+  --bg-surface: #ffffff;
+  --bg-recessed: #f2ece1;
+  --ink: #1a231e;
+  --ink-muted: #5a655e;
+  --border: #e5ddd0;
+  --border-strong: #cfc4b2;
+  --crimson: #b83227;
+  --crimson-hover: #98251c;
+  --crimson-soft: #f9eae8;
+  --pine: #1f4e3d;
+  --pine-soft: #e7f1ec;
+  --brass: #9e7328;
+  --brass-soft: #f6efe0;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg-canvas);
+    color: var(--ink);
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    background-color: var(--crimson-soft);
+    color: var(--crimson);
+  }
+}
+
+/* Subtle paper grain & stationery detail */
+.stationery-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow:
+    0 1px 2px rgba(26, 35, 30, 0.03),
+    0 12px 32px -12px rgba(26, 35, 30, 0.06);
+}
+
+.wax-seal-shadow {
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.25),
+    inset 0 -3px 6px rgba(68, 12, 8, 0.45),
+    0 8px 18px -4px rgba(152, 37, 28, 0.42);
+}
+
+.envelope-flap {
+  clip-path: polygon(0 0, 50% 56%, 100% 0);
+}
+
+/* Subtle festive Nordic ribbon (crimson, brass, evergreen) */
+.festive-ribbon {
+  background: repeating-linear-gradient(
+    -45deg,
+    #b83227 0px,
+    #b83227 12px,
+    #9e7328 12px,
+    #9e7328 16px,
+    #1f4e3d 16px,
+    #1f4e3d 28px,
+    #f6efe0 28px,
+    #f6efe0 32px
+  );
+}
+
+@keyframes festiveTwinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+@keyframes festiveFloat {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.festive-twinkle {
+  animation: festiveTwinkle 3.2s ease-in-out infinite;
+}
+
+.festive-float {
+  animation: festiveFloat 3.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .festive-twinkle,
+  .festive-float {
+    animation: none;
+  }
+}

@@ -1,0 +1,49 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { eq } from 'drizzle-orm'
+import { getDb } from '@/db'
+import { participants, wishlistItems } from '@/db/schema'
+import { getParticipantPortalData } from '@/lib/party-service'
+import { normalizeOptionalText, sanitizeOptionalUrl } from '@/lib/security'
+import { createWishlistItemSchema } from '@/lib/validation'
+
+type RouteParams = { params: Promise<{ token: string }> }
+
+export async function POST(request: NextRequest, { params }: RouteParams) {
+  try {
+    const { token } = await params
+    const json = await request.json()
+    const parsed = createWishlistItemSchema.safeParse(json)
+
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: 'Invalid wishlist item', details: parsed.error.flatten().fieldErrors },
+        { status: 400 }
+      )
+    }
+
+    const db = await getDb()
+    const [me] = await db
+      .select()
+      .from(participants)
+      .where(eq(participants.accessToken, token))
+      .limit(1)
+
+    if (!me) {
+      return NextResponse.json({ error: 'Participant not found' }, { status: 404 })
+    }
+
+    await db.insert(wishlistItems).values({
+      participantId: me.id,
+      title: parsed.data.title,
+      url: sanitizeOptionalUrl(parsed.data.url),
+      priceHint: normalizeOptionalText(parsed.data.priceHint),
+      notes: normalizeOptionalText(parsed.data.notes),
+    })
+
+    const data = await getParticipantPortalData(token)
+    return NextResponse.json(data, { status: 201 })
+  } catch (err) {
+    console.error('[POST wishlist] Error:', err)
+    return NextResponse.json({ error: 'Failed to add wishlist item' }, { status: 500 })
+  }
+}
