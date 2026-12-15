@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { participants, wishlistItems } from '@/db/schema'
@@ -45,13 +45,16 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       ...newItem,
     })
 
-    // Notify this participant's Secret Santa via email (never leaks Santa identity to giftee)
-    await notifySantaOfGifteeWishlist({
-      partyId: me.partyId,
-      gifteeParticipantId: me.id,
-      reason: 'item_added',
-      highlightItem: newItem,
-      origin: request.nextUrl.origin,
+    // Send wishlist notification email in background after response so UI stays instant!
+    const origin = request.nextUrl.origin
+    after(async () => {
+      await notifySantaOfGifteeWishlist({
+        partyId: me.partyId,
+        gifteeParticipantId: me.id,
+        reason: 'item_added',
+        highlightItem: newItem,
+        origin,
+      })
     })
 
     const data = await getParticipantPortalData(token)

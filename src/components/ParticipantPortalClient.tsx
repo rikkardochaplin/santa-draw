@@ -102,67 +102,219 @@ export function ParticipantPortalClient({ initialData }: Props) {
   const handleAddWishlistItem = async (
     payload: { title: string; url?: string; priceHint?: string; notes?: string }
   ) => {
-    if (!payload.title.trim()) return
+    const cleanTitle = payload.title.trim()
+    if (!cleanTitle) return
+
+    // Optimistic update: show item immediately & clear form (0ms perceived latency)
+    const tempId = -Date.now()
+    const previousData = data
+    const optimisticItem = {
+      id: tempId,
+      title: cleanTitle,
+      url: payload.url?.trim() || null,
+      priceHint: payload.priceHint?.trim() || null,
+      notes: payload.notes?.trim() || null,
+      createdAt: new Date().toISOString(),
+    }
+
+    setData((prev) => ({
+      ...prev,
+      myWishlist: [...prev.myWishlist, optimisticItem],
+    }))
+    setItemTitle('')
+    setItemUrl('')
+    setItemPrice('')
+    setItemNotes('')
     setAddingItem(true)
+
     try {
       const res = await fetch(`/api/participant/${me.accessToken}/wishlist`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: payload.title.trim(),
-          url: payload.url?.trim() || null,
-          priceHint: payload.priceHint?.trim() || null,
-          notes: payload.notes?.trim() || null,
+          title: cleanTitle,
+          url: optimisticItem.url,
+          priceHint: optimisticItem.priceHint,
+          notes: optimisticItem.notes,
         }),
       })
       if (res.ok) {
         const updated = await res.json()
         setData(updated)
-        setItemTitle('')
-        setItemUrl('')
-        setItemPrice('')
-        setItemNotes('')
+      } else {
+        setData(previousData)
       }
+    } catch {
+      setData(previousData)
     } finally {
       setAddingItem(false)
     }
   }
 
   const handleDeleteWishlistItem = async (itemId: number) => {
-    const res = await fetch(`/api/participant/${me.accessToken}/wishlist/${itemId}`, {
-      method: 'DELETE',
-    })
-    if (res.ok) {
-      const updated = await res.json()
-      setData(updated)
+    // Optimistic delete: remove item from UI immediately
+    const previousData = data
+    setData((prev) => ({
+      ...prev,
+      myWishlist: prev.myWishlist.filter((item) => item.id !== itemId),
+    }))
+
+    try {
+      const res = await fetch(`/api/participant/${me.accessToken}/wishlist/${itemId}`, {
+        method: 'DELETE',
+      })
+      if (res.ok) {
+        const updated = await res.json()
+        setData(updated)
+      } else {
+        setData(previousData)
+      }
+    } catch {
+      setData(previousData)
     }
   }
 
   const handleToggleClaim = async (itemId: number) => {
-    const res = await fetch(`/api/participant/${me.accessToken}/claim/${itemId}`, {
-      method: 'POST',
-    })
-    if (res.ok) {
-      const updated = await res.json()
-      setData(updated)
+    // Optimistic checkbox toggle: flip immediately
+    const previousData = data
+    setData((prev) => ({
+      ...prev,
+      giftee: prev.giftee
+        ? {
+            ...prev.giftee,
+            wishlist: prev.giftee.wishlist.map((item) =>
+              item.id === itemId
+                ? { ...item, isClaimedBySanta: !item.isClaimedBySanta }
+                : item
+            ),
+          }
+        : null,
+    }))
+
+    try {
+      const res = await fetch(`/api/participant/${me.accessToken}/claim/${itemId}`, {
+        method: 'POST',
+      })
+      if (res.ok) {
+        const updated = await res.json()
+        setData(updated)
+      } else {
+        setData(previousData)
+      }
+    } catch {
+      setData(previousData)
     }
   }
 
   const handleSendMessage = async (channel: 'to_giftee' | 'to_santa', body: string) => {
-    if (!body.trim()) return
+    const cleanBody = body.trim()
+    if (!cleanBody) return
+
+    // Optimistic chat bubble: append message & clear input immediately (0ms delay!)
+    const tempId = -Date.now()
+    const optimisticMsg = {
+      id: tempId,
+      senderRole: (channel === 'to_giftee' ? 'santa' : 'giftee') as 'santa' | 'giftee',
+      body: cleanBody,
+      createdAt: new Date().toISOString(),
+    }
+
+    if (channel === 'to_giftee') setMsgToGiftee('')
+    else setMsgToSanta('')
+
+    setData((prev) => {
+      if (channel === 'to_giftee' && prev.giftee) {
+        return {
+          ...prev,
+          giftee: {
+            ...prev.giftee,
+            messages: [...prev.giftee.messages, optimisticMsg],
+          },
+        }
+      }
+      if (channel === 'to_santa') {
+        return {
+          ...prev,
+          fromSantaMessages: [...prev.fromSantaMessages, optimisticMsg],
+        }
+      }
+      return prev
+    })
+
     setSendingMsg(true)
     try {
       const res = await fetch(`/api/participant/${me.accessToken}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ channel, body: body.trim() }),
+        body: JSON.stringify({ channel, body: cleanBody }),
       })
       if (res.ok) {
-        const updated = await res.json()
-        setData(updated)
-        if (channel === 'to_giftee') setMsgToGiftee('')
-        else setMsgToSanta('')
+        const payload = await res.json()
+        if (payload.message) {
+          setData((prev) => {
+            if (channel === 'to_giftee' && prev.giftee) {
+              return {
+                ...prev,
+                giftee: {
+                  ...prev.giftee,
+                  messages: prev.giftee.messages.map((m) =>
+                    m.id === tempId ? payload.message : m
+                  ),
+                },
+              }
+            }
+            if (channel === 'to_santa') {
+              return {
+                ...prev,
+                fromSantaMessages: prev.fromSantaMessages.map((m) =>
+                  m.id === tempId ? payload.message : m
+                ),
+              }
+            }
+            return prev
+          })
+        }
+      } else {
+        // Rollback optimistic message on error
+        setData((prev) => {
+          if (channel === 'to_giftee' && prev.giftee) {
+            return {
+              ...prev,
+              giftee: {
+                ...prev.giftee,
+                messages: prev.giftee.messages.filter((m) => m.id !== tempId),
+              },
+            }
+          }
+          if (channel === 'to_santa') {
+            return {
+              ...prev,
+              fromSantaMessages: prev.fromSantaMessages.filter((m) => m.id !== tempId),
+            }
+          }
+          return prev
+        })
       }
+    } catch {
+      // Rollback on network failure
+      setData((prev) => {
+        if (channel === 'to_giftee' && prev.giftee) {
+          return {
+            ...prev,
+            giftee: {
+              ...prev.giftee,
+              messages: prev.giftee.messages.filter((m) => m.id !== tempId),
+            },
+          }
+        }
+        if (channel === 'to_santa') {
+          return {
+            ...prev,
+            fromSantaMessages: prev.fromSantaMessages.filter((m) => m.id !== tempId),
+          }
+        }
+        return prev
+      })
     } finally {
       setSendingMsg(false)
     }

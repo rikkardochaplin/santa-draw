@@ -1,3 +1,4 @@
+import { cache } from 'react'
 import { asc, eq, and } from 'drizzle-orm'
 import { getDb, getDbMode } from '@/db'
 import {
@@ -65,37 +66,35 @@ export async function getOrganizerDashboardData(
 
   if (!party) return null
 
-  const partyParticipants = await db
-    .select()
-    .from(participants)
-    .where(eq(participants.partyId, party.id))
-    .orderBy(asc(participants.id))
-
-  const partyExclusions = await db
-    .select()
-    .from(exclusions)
-    .where(eq(exclusions.partyId, party.id))
-    .orderBy(asc(exclusions.id))
-
-  // Count wishlist items per participant
-  const allWishlists = await db
-    .select({
-      participantId: wishlistItems.participantId,
-    })
-    .from(wishlistItems)
-    .innerJoin(participants, eq(wishlistItems.participantId, participants.id))
-    .where(eq(participants.partyId, party.id))
+  // Fetch all party details in parallel (1 roundtrip instead of 4 sequential queries)
+  const [partyParticipants, partyExclusions, allWishlists, giverRows] = await Promise.all([
+    db
+      .select()
+      .from(participants)
+      .where(eq(participants.partyId, party.id))
+      .orderBy(asc(participants.id)),
+    db
+      .select()
+      .from(exclusions)
+      .where(eq(exclusions.partyId, party.id))
+      .orderBy(asc(exclusions.id)),
+    db
+      .select({
+        participantId: wishlistItems.participantId,
+      })
+      .from(wishlistItems)
+      .innerJoin(participants, eq(wishlistItems.participantId, participants.id))
+      .where(eq(participants.partyId, party.id)),
+    db
+      .select({ giverId: assignments.giverId })
+      .from(assignments)
+      .where(eq(assignments.partyId, party.id)),
+  ])
 
   const wishlistCounts = new Map<number, number>()
   for (const row of allWishlists) {
     wishlistCounts.set(row.participantId, (wishlistCounts.get(row.participantId) ?? 0) + 1)
   }
-
-  // Track which participants have recorded their assignment (without ever exposing receiverId!)
-  const giverRows = await db
-    .select({ giverId: assignments.giverId })
-    .from(assignments)
-    .where(eq(assignments.partyId, party.id))
 
   const assignedGiverIds = new Set<number>(giverRows.map((r) => r.giverId))
 
@@ -221,119 +220,116 @@ export async function getParticipantPortalData(
 
   if (!me) return null
 
-  const [party] = await db
-    .select()
-    .from(parties)
-    .where(eq(parties.id, me.partyId))
-    .limit(1)
+  // Roundtrip 2: fetch party, roster, my wishlist, and both assignment sides in parallel
+  const [partyRows, rosterRows, myWishlistRows, asGiverRows, asReceiverRows] = await Promise.all([
+    db.select().from(parties).where(eq(parties.id, me.partyId)).limit(1),
+    db
+      .select({
+        id: participants.id,
+        name: participants.name,
+        isOrganizer: participants.isOrganizer,
+      })
+      .from(participants)
+      .where(eq(participants.partyId, me.partyId))
+      .orderBy(asc(participants.id)),
+    // Strip isClaimedBySanta from the owner's view to preserve the surprise
+    db
+      .select({
+        id: wishlistItems.id,
+        title: wishlistItems.title,
+        url: wishlistItems.url,
+        priceHint: wishlistItems.priceHint,
+        notes: wishlistItems.notes,
+        createdAt: wishlistItems.createdAt,
+      })
+      .from(wishlistItems)
+      .where(eq(wishlistItems.participantId, me.id))
+      .orderBy(asc(wishlistItems.id)),
+    db
+      .select()
+      .from(assignments)
+      .where(and(eq(assignments.partyId, me.partyId), eq(assignments.giverId, me.id)))
+      .limit(1),
+    db
+      .select({ id: assignments.id })
+      .from(assignments)
+      .where(and(eq(assignments.partyId, me.partyId), eq(assignments.receiverId, me.id)))
+      .limit(1),
+  ])
 
+  const party = partyRows[0]
   if (!party) return null
 
-  const rosterRows = await db
-    .select({
-      id: participants.id,
-      name: participants.name,
-      isOrganizer: participants.isOrganizer,
-    })
-    .from(participants)
-    .where(eq(participants.partyId, party.id))
-    .orderBy(asc(participants.id))
-
-  // Strip isClaimedBySanta from the owner's view to preserve the surprise
-  const myWishlistRows = await db
-    .select({
-      id: wishlistItems.id,
-      title: wishlistItems.title,
-      url: wishlistItems.url,
-      priceHint: wishlistItems.priceHint,
-      notes: wishlistItems.notes,
-      createdAt: wishlistItems.createdAt,
-    })
-    .from(wishlistItems)
-    .where(eq(wishlistItems.participantId, me.id))
-    .orderBy(asc(wishlistItems.id))
+  const asGiver = party.status === 'drawn' ? asGiverRows[0] : undefined
+  const asReceiver = party.status === 'drawn' ? asReceiverRows[0] : undefined
 
   let gifteeData: ParticipantPortalPayload['giftee'] = null
   let fromSantaMessages: ParticipantPortalPayload['fromSantaMessages'] = []
-  let hasDrawnAssignment = false
+  const hasDrawnAssignment = Boolean(asGiver)
 
   if (party.status === 'drawn') {
-    const [asGiver] = await db
-      .select()
-      .from(assignments)
-      .where(and(eq(assignments.partyId, party.id), eq(assignments.giverId, me.id)))
-      .limit(1)
+    const shouldLoadGiftee = Boolean(asGiver && me.revealedAt !== null)
 
-    if (asGiver) {
-      hasDrawnAssignment = true
-
-      // Only reveal giftee identity and wishlist AFTER the participant breaks the seal
-      if (me.revealedAt !== null) {
-        const [receiver] = await db
-          .select({
-            id: participants.id,
-            name: participants.name,
-          })
-          .from(participants)
-          .where(eq(participants.id, asGiver.receiverId))
-          .limit(1)
-
-        if (receiver) {
-          const gifteeWishlistRows = await db
+    // Roundtrip 3: fetch receiver info, giftee wishlist, outgoing messages, and incoming messages in parallel
+    const [receiverRows, gifteeWishlistRows, toGifteeMsgRows, incomingRows] = await Promise.all([
+      shouldLoadGiftee && asGiver
+        ? db
+            .select({ id: participants.id, name: participants.name })
+            .from(participants)
+            .where(eq(participants.id, asGiver.receiverId))
+            .limit(1)
+        : Promise.resolve([]),
+      shouldLoadGiftee && asGiver
+        ? db
             .select()
             .from(wishlistItems)
-            .where(eq(wishlistItems.participantId, receiver.id))
+            .where(eq(wishlistItems.participantId, asGiver.receiverId))
             .orderBy(asc(wishlistItems.id))
-
-          const toGifteeMsgRows = await db
+        : Promise.resolve([]),
+      shouldLoadGiftee && asGiver
+        ? db
             .select()
             .from(anonymousMessages)
             .where(eq(anonymousMessages.assignmentId, asGiver.id))
             .orderBy(asc(anonymousMessages.id))
+        : Promise.resolve([]),
+      asReceiver
+        ? db
+            .select()
+            .from(anonymousMessages)
+            .where(eq(anonymousMessages.assignmentId, asReceiver.id))
+            .orderBy(asc(anonymousMessages.id))
+        : Promise.resolve([]),
+    ])
 
-          gifteeData = {
-            id: receiver.id,
-            name: receiver.name,
-            wishlist: gifteeWishlistRows.map((item) => ({
-              id: item.id,
-              title: item.title,
-              url: item.url,
-              priceHint: item.priceHint,
-              notes: item.notes,
-              isClaimedBySanta: item.isClaimedBySanta,
-            })),
-            messages: toGifteeMsgRows.map((m) => ({
-              id: m.id,
-              senderRole: m.senderRole as 'santa' | 'giftee',
-              body: m.body,
-              createdAt: m.createdAt.toISOString(),
-            })),
-          }
-        }
+    const receiver = receiverRows[0]
+    if (receiver) {
+      gifteeData = {
+        id: receiver.id,
+        name: receiver.name,
+        wishlist: gifteeWishlistRows.map((item) => ({
+          id: item.id,
+          title: item.title,
+          url: item.url,
+          priceHint: item.priceHint,
+          notes: item.notes,
+          isClaimedBySanta: item.isClaimedBySanta,
+        })),
+        messages: toGifteeMsgRows.map((m) => ({
+          id: m.id,
+          senderRole: m.senderRole as 'santa' | 'giftee',
+          body: m.body,
+          createdAt: m.createdAt.toISOString(),
+        })),
       }
     }
 
-    // Anonymous messages FROM whoever is my Secret Santa (never revealing giverId!)
-    const [asReceiver] = await db
-      .select({ id: assignments.id })
-      .from(assignments)
-      .where(and(eq(assignments.partyId, party.id), eq(assignments.receiverId, me.id)))
-      .limit(1)
-
-    if (asReceiver) {
-      const incomingRows = await db
-        .select()
-        .from(anonymousMessages)
-        .where(eq(anonymousMessages.assignmentId, asReceiver.id))
-        .orderBy(asc(anonymousMessages.id))
-
-      fromSantaMessages = incomingRows.map((m) => ({
-        id: m.id,
-        senderRole: m.senderRole as 'santa' | 'giftee',
-        body: m.body,
-        createdAt: m.createdAt.toISOString(),
-      }))
-    }
+    fromSantaMessages = incomingRows.map((m) => ({
+      id: m.id,
+      senderRole: m.senderRole as 'santa' | 'giftee',
+      body: m.body,
+      createdAt: m.createdAt.toISOString(),
+    }))
   }
 
   return {
@@ -372,3 +368,7 @@ export async function getParticipantPortalData(
     hasDrawnAssignment,
   }
 }
+
+// Per-request React cache so generateMetadata() and page.tsx don't hit the database twice!
+export const getCachedOrganizerDashboardData = cache(getOrganizerDashboardData)
+export const getCachedParticipantPortalData = cache(getParticipantPortalData)

@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { and, eq } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { participants, wishlistItems } from '@/db/schema'
@@ -65,12 +65,15 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       })
       .where(eq(wishlistItems.id, existing.id))
 
-    await notifySantaOfGifteeWishlist({
-      partyId: me.partyId,
-      gifteeParticipantId: me.id,
-      reason: 'item_updated',
-      highlightItem: updatedFields,
-      origin: request.nextUrl.origin,
+    const origin = request.nextUrl.origin
+    after(async () => {
+      await notifySantaOfGifteeWishlist({
+        partyId: me.partyId,
+        gifteeParticipantId: me.id,
+        reason: 'item_updated',
+        highlightItem: updatedFields,
+        origin,
+      })
     })
 
     const data = await getParticipantPortalData(token)

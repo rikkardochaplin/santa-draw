@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
-import { getOrganizerDashboardData } from '@/lib/party-service'
+import { getCachedOrganizerDashboardData } from '@/lib/party-service'
 import { OrganizerDashboardClient } from '@/components/OrganizerDashboardClient'
 
 export const dynamic = 'force-dynamic'
@@ -11,7 +11,7 @@ type Props = {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { token } = await params
-  const data = await getOrganizerDashboardData(token)
+  const data = await getCachedOrganizerDashboardData(token)
   if (!data) return { title: 'Party Not Found' }
   return {
     title: `${data.party.name} — Organizer Dashboard`,
@@ -21,7 +21,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function OrganizerPartyPage({ params }: Props) {
   const { token } = await params
-  const data = await getOrganizerDashboardData(token)
+  const data = await getCachedOrganizerDashboardData(token)
   if (!data) notFound()
 
   return <OrganizerDashboardClient initialData={data} />

@@ -88,11 +88,14 @@ export function verifyAdminSessionToken(token: string | undefined | null): Admin
   }
 }
 
+let superAdminSeeded = false
+
 /**
  * Ensures the default superadmin account exists in `admin_users`.
  * Uses lowercase normalized email and scrypt-hashed password.
  */
 export async function ensureSuperAdminSeeded(): Promise<void> {
+  if (superAdminSeeded) return
   const db = await getDb()
   const email = (process.env.ADMIN_EMAIL?.trim() || DEFAULT_SUPERADMIN_EMAIL).toLowerCase()
   const [existing] = await db
@@ -111,6 +114,7 @@ export async function ensureSuperAdminSeeded(): Promise<void> {
       })
       .onConflictDoNothing()
   }
+  superAdminSeeded = true
 }
 
 export async function authenticateAdmin(

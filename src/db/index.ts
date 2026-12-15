@@ -43,6 +43,21 @@ async function initHolder(): Promise<DbHolder> {
 
     const db = drizzlePg(pool, { schema })
     const readyPromise = (async () => {
+      // Fast single-roundtrip check: skip 26+ DDL statements on cold start if schema is already up to date
+      const check = await pool.query<{ ready: boolean }>(`
+        SELECT (
+          to_regclass('public.admin_users') IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'parties'
+              AND column_name = 'draw_mode'
+          )
+        ) AS ready
+      `)
+      if (check.rows[0]?.ready) {
+        return
+      }
       for (const stmt of BOOTSTRAP_STATEMENTS) {
         await pool.query(stmt)
       }

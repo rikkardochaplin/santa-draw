@@ -1,4 +1,4 @@
-import nodemailer from 'nodemailer'
+import nodemailer, { type Transporter } from 'nodemailer'
 import { and, asc, eq } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { assignments, parties, participants, wishlistItems } from '@/db/schema'
@@ -224,6 +224,25 @@ function buildWishlistEmailContent(params: SendWishlistEmailParams): {
   }
 }
 
+const globalForMailer = globalThis as unknown as {
+  __santadrawMailer?: { key: string; transporter: Transporter }
+}
+
+function getPooledTransporter(config: NonNullable<ReturnType<typeof getSmtpConfig>>): Transporter {
+  const key = JSON.stringify(config.transport)
+  if (globalForMailer.__santadrawMailer?.key === key) {
+    return globalForMailer.__santadrawMailer.transporter
+  }
+  const transporter = nodemailer.createTransport({
+    ...config.transport,
+    pool: true,
+    maxConnections: 3,
+    maxMessages: 50,
+  })
+  globalForMailer.__santadrawMailer = { key, transporter }
+  return transporter
+}
+
 export async function sendWishlistEmail(params: SendWishlistEmailParams): Promise<EmailSendResult> {
   if (!params.toEmail || params.allItems.length === 0) {
     return { sent: false, mode: 'skipped' }
@@ -247,7 +266,7 @@ export async function sendWishlistEmail(params: SendWishlistEmailParams): Promis
   }
 
   try {
-    const transporter = nodemailer.createTransport(smtp.transport)
+    const transporter = getPooledTransporter(smtp)
     await transporter.sendMail({
       from: smtp.from,
       to: params.toEmail,
@@ -292,44 +311,27 @@ export async function notifySantaOfGifteeWishlist(options: {
       return { sent: false, mode: 'skipped' }
     }
 
-    const [santa] = await db
-      .select()
-      .from(participants)
-      .where(eq(participants.id, assignment.giverId))
-      .limit(1)
+    const [santaRows, gifteeRows, partyRows, items] = await Promise.all([
+      db.select().from(participants).where(eq(participants.id, assignment.giverId)).limit(1),
+      db.select().from(participants).where(eq(participants.id, options.gifteeParticipantId)).limit(1),
+      db.select().from(parties).where(eq(parties.id, options.partyId)).limit(1),
+      db
+        .select({
+          title: wishlistItems.title,
+          url: wishlistItems.url,
+          priceHint: wishlistItems.priceHint,
+          notes: wishlistItems.notes,
+        })
+        .from(wishlistItems)
+        .where(eq(wishlistItems.participantId, options.gifteeParticipantId))
+        .orderBy(asc(wishlistItems.id)),
+    ])
 
-    if (!santa || !santa.email) {
-      return { sent: false, mode: 'skipped' }
-    }
+    const santa = santaRows[0]
+    const giftee = gifteeRows[0]
+    const party = partyRows[0]
 
-    const [giftee] = await db
-      .select()
-      .from(participants)
-      .where(eq(participants.id, options.gifteeParticipantId))
-      .limit(1)
-
-    const [party] = await db
-      .select()
-      .from(parties)
-      .where(eq(parties.id, options.partyId))
-      .limit(1)
-
-    if (!giftee || !party) {
-      return { sent: false, mode: 'skipped' }
-    }
-
-    const items = await db
-      .select({
-        title: wishlistItems.title,
-        url: wishlistItems.url,
-        priceHint: wishlistItems.priceHint,
-        notes: wishlistItems.notes,
-      })
-      .from(wishlistItems)
-      .where(eq(wishlistItems.participantId, giftee.id))
-      .orderBy(asc(wishlistItems.id))
-
-    if (items.length === 0) {
+    if (!santa || !santa.email || !giftee || !party || items.length === 0) {
       return { sent: false, mode: 'skipped' }
     }
 

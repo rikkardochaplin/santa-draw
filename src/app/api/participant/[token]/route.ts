@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { and, eq } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { assignments, participants } from '@/db/schema'
@@ -55,8 +55,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       .where(eq(participants.id, me.id))
 
     // If participant just added their email for the first time and already has a giftee,
-    // send them their giftee's existing wishlist right away!
-    let emailNotification: { sent: boolean; mode: string } | null = null
+    // queue their giftee's existing wishlist email in the background so save stays instant!
+    let emailQueued = false
     if (!hadEmailBefore && nextEmail) {
       const [asGiver] = await db
         .select()
@@ -65,18 +65,25 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         .limit(1)
 
       if (asGiver) {
-        const res = await notifySantaOfGifteeWishlist({
-          partyId: me.partyId,
-          gifteeParticipantId: asGiver.receiverId,
-          reason: 'manual_linked',
-          origin: request.nextUrl.origin,
+        const origin = request.nextUrl.origin
+        emailQueued = true
+        after(async () => {
+          await notifySantaOfGifteeWishlist({
+            partyId: me.partyId,
+            gifteeParticipantId: asGiver.receiverId,
+            reason: 'manual_linked',
+            origin,
+          })
         })
-        emailNotification = { sent: res.sent, mode: res.mode }
       }
     }
 
     const data = await getParticipantPortalData(token)
-    return NextResponse.json({ ...data, emailNotification })
+    const hasGifteeWishlist = Boolean(data?.giftee && data.giftee.wishlist.length > 0)
+    return NextResponse.json({
+      ...data,
+      emailNotification: emailQueued && hasGifteeWishlist ? { sent: true, mode: 'queued' } : null,
+    })
   } catch (err) {
     console.error('[PATCH participant] Error:', err)
     return NextResponse.json({ error: 'Failed to update email' }, { status: 500 })

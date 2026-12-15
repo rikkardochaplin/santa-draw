@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { and, eq, ne } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { assignments, parties, participants, wishlistItems } from '@/db/schema'
@@ -131,20 +131,23 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       })
       .where(eq(participants.id, me.id))
 
-    // Smart trigger: if receiver already wrote a wishlist and Santa has an email, email it immediately!
-    const emailResult = await notifySantaOfGifteeWishlist({
-      partyId: party.id,
-      gifteeParticipantId: receiver.id,
-      reason: 'manual_linked',
-      origin: request.nextUrl.origin,
+    // Smart trigger: send existing wishlist email in the background so saving is instant!
+    const origin = request.nextUrl.origin
+    after(async () => {
+      await notifySantaOfGifteeWishlist({
+        partyId: party.id,
+        gifteeParticipantId: receiver.id,
+        reason: 'manual_linked',
+        origin,
+      })
     })
 
     const data = await getParticipantPortalData(token)
     return NextResponse.json({
       ...data,
       emailNotification: {
-        sent: emailResult.sent,
-        mode: emailResult.mode,
+        sent: Boolean(nextEmail && data?.giftee && data.giftee.wishlist.length > 0),
+        mode: 'queued',
       },
     })
   } catch (err) {
