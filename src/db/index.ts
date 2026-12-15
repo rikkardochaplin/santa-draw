@@ -1,12 +1,12 @@
 import path from 'node:path'
-import { neon } from '@neondatabase/serverless'
-import { drizzle as drizzleNeon, type NeonHttpDatabase } from 'drizzle-orm/neon-http'
+import { Pool } from 'pg'
+import { attachDatabasePool } from '@vercel/functions'
+import { drizzle as drizzlePg, type NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { drizzle as drizzlePglite } from 'drizzle-orm/pglite'
-import { sql } from 'drizzle-orm'
 import * as schema from './schema'
 import { BOOTSTRAP_STATEMENTS } from './bootstrap-sql'
 
-export type AppDb = NeonHttpDatabase<typeof schema>
+export type AppDb = NodePgDatabase<typeof schema>
 
 export type DbMode = 'neon' | 'pglite'
 
@@ -33,11 +33,18 @@ async function initHolder(): Promise<DbHolder> {
   const databaseUrl = getConnectionString()
 
   if (databaseUrl) {
-    const client = neon(databaseUrl)
-    const db = drizzleNeon(client, { schema })
+    // Recommended for Next.js on Vercel Fluid Compute + Neon pooled DATABASE_URL
+    const pool = new Pool({
+      connectionString: databaseUrl,
+      max: 10,
+      idleTimeoutMillis: 20_000,
+    })
+    attachDatabasePool(pool)
+
+    const db = drizzlePg(pool, { schema })
     const readyPromise = (async () => {
       for (const stmt of BOOTSTRAP_STATEMENTS) {
-        await db.execute(sql.raw(stmt))
+        await pool.query(stmt)
       }
     })()
     await readyPromise
@@ -46,11 +53,11 @@ async function initHolder(): Promise<DbHolder> {
 
   if (process.env.NODE_ENV === 'production') {
     throw new Error(
-      'DATABASE_URL is not configured. Connect Neon Postgres via Vercel Marketplace (`vercel install neon`) or set DATABASE_URL in your environment.'
+      'DATABASE_URL is not configured. Run `neon deploy` or set DATABASE_URL in your Vercel environment.'
     )
   }
 
-  // Local development preview fallback: real embedded PostgreSQL via PGlite
+  // Local development fallback when DATABASE_URL is absent: embedded PostgreSQL via PGlite
   const { PGlite } = await import('@electric-sql/pglite')
   const dataDir = path.join(process.cwd(), '.local-pgdata')
   const pg = new PGlite(dataDir)
