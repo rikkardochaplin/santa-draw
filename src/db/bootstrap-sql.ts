@@ -13,6 +13,7 @@ export const BOOTSTRAP_STATEMENTS: readonly string[] = [
     budget_currency TEXT NOT NULL DEFAULT 'IDR',
     location TEXT,
     notes TEXT,
+    draw_mode TEXT NOT NULL DEFAULT 'auto' CHECK (draw_mode IN ('auto', 'manual')),
     status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'drawn')),
     drawn_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -22,6 +23,7 @@ export const BOOTSTRAP_STATEMENTS: readonly string[] = [
   `CREATE UNIQUE INDEX IF NOT EXISTS parties_code_uidx ON parties (code)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS parties_organizer_token_uidx ON parties (organizer_token)`,
   `CREATE INDEX IF NOT EXISTS parties_created_at_idx ON parties (created_at)`,
+  `ALTER TABLE parties ADD COLUMN IF NOT EXISTS draw_mode TEXT NOT NULL DEFAULT 'auto' CHECK (draw_mode IN ('auto', 'manual'))`,
 
   `CREATE TABLE IF NOT EXISTS participants (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -86,4 +88,14 @@ export const BOOTSTRAP_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS anonymous_messages_party_id_idx ON anonymous_messages (party_id)`,
   `CREATE INDEX IF NOT EXISTS anonymous_messages_assignment_id_idx ON anonymous_messages (assignment_id)`,
+
+  `CREATE TABLE IF NOT EXISTS admin_users (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    email TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'superadmin',
+    last_login_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS admin_users_email_uidx ON admin_users (email)`,
 ]

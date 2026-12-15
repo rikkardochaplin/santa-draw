@@ -68,24 +68,29 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const solvability = checkSolvability(
-      allPeople.map((_, idx) => idx),
-      normalizedExclusions.map((e) => ({
-        giverId: e.giverIdx,
-        excludedReceiverId: e.receiverIdx,
-      }))
-    )
+    const drawMode = data.drawMode ?? 'auto'
+    const isManualMode = drawMode === 'manual'
 
-    if (!solvability.solvable) {
-      return NextResponse.json(
-        {
-          error:
-            solvability.reason === 'min_participants'
-              ? 'At least 3 participants are required.'
-              : 'The chosen exclusion rules make a valid draw impossible. Please remove one or more exclusions.',
-        },
-        { status: 422 }
+    if (!isManualMode) {
+      const solvability = checkSolvability(
+        allPeople.map((_, idx) => idx),
+        normalizedExclusions.map((e) => ({
+          giverId: e.giverIdx,
+          excludedReceiverId: e.receiverIdx,
+        }))
       )
+
+      if (!solvability.solvable) {
+        return NextResponse.json(
+          {
+            error:
+              solvability.reason === 'min_participants'
+                ? 'At least 3 participants are required.'
+                : 'The chosen exclusion rules make a valid draw impossible. Please remove one or more exclusions.',
+          },
+          { status: 422 }
+        )
+      }
     }
 
     const db = await getDb()
@@ -105,7 +110,9 @@ export async function POST(request: NextRequest) {
         budgetCurrency: data.budgetCurrency,
         location: normalizeOptionalText(data.location),
         notes: normalizeOptionalText(data.notes),
-        status: 'draft',
+        drawMode,
+        status: isManualMode ? 'drawn' : 'draft',
+        drawnAt: isManualMode ? new Date() : null,
       })
       .returning()
 
@@ -122,7 +129,7 @@ export async function POST(request: NextRequest) {
       )
       .returning()
 
-    if (normalizedExclusions.length > 0) {
+    if (!isManualMode && normalizedExclusions.length > 0) {
       await db.insert(exclusions).values(
         normalizedExclusions.map((ex) => ({
           partyId: createdParty.id,
@@ -139,6 +146,8 @@ export async function POST(request: NextRequest) {
         organizerToken: createdParty.organizerToken,
         code: createdParty.code,
         name: createdParty.name,
+        drawMode: createdParty.drawMode,
+        status: createdParty.status,
         organizerParticipantToken: organizerParticipant?.accessToken ?? null,
         participantCount: createdParticipants.length,
       },

@@ -26,6 +26,7 @@ export const parties = pgTable(
     budgetCurrency: text('budget_currency').notNull().default('IDR'),
     location: text('location'),
     notes: text('notes'),
+    drawMode: text('draw_mode').notNull().default('auto'),
     status: text('status').notNull().default('draft'),
     drawnAt: timestamp('drawn_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -35,6 +36,7 @@ export const parties = pgTable(
     uniqueIndex('parties_code_uidx').on(table.code),
     uniqueIndex('parties_organizer_token_uidx').on(table.organizerToken),
     index('parties_created_at_idx').on(table.createdAt),
+    check('parties_draw_mode_check', sql`${table.drawMode} IN ('auto', 'manual')`),
     check('parties_status_check', sql`${table.status} IN ('draft', 'drawn')`),
     check(
       'parties_budget_non_negative_check',
@@ -164,3 +166,18 @@ export type Exclusion = typeof exclusions.$inferSelect
 export type Assignment = typeof assignments.$inferSelect
 export type WishlistItem = typeof wishlistItems.$inferSelect
 export type AnonymousMessage = typeof anonymousMessages.$inferSelect
+
+export const adminUsers = pgTable(
+  'admin_users',
+  {
+    id: bigint('id', { mode: 'number' }).generatedAlwaysAsIdentity().primaryKey(),
+    email: text('email').notNull(),
+    passwordHash: text('password_hash').notNull(),
+    role: text('role').notNull().default('superadmin'),
+    lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('admin_users_email_uidx').on(table.email)]
+)
+
+export type AdminUser = typeof adminUsers.$inferSelect

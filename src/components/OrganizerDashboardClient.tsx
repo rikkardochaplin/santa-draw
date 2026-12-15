@@ -14,8 +14,10 @@ import {
   ExternalLink,
   Gift,
   Lock,
+  Mail,
   MapPin,
   MessageSquareShare,
+  PenLine,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -84,6 +86,7 @@ export function OrganizerDashboardClient({ initialData }: Props) {
   const [cloning, setCloning] = useState(false)
 
   const { party, participants, exclusions, solvability } = data
+  const isManualMode = party.drawMode === 'manual'
   const organizerSelf = useMemo(
     () => participants.find((p) => p.isOrganizer) ?? participants[0],
     [participants]
@@ -113,6 +116,11 @@ export function OrganizerDashboardClient({ initialData }: Props) {
 
   const revealedCount = useMemo(
     () => participants.filter((p) => p.hasRevealed).length,
+    [participants]
+  )
+
+  const assignedCount = useMemo(
+    () => participants.filter((p) => p.hasAssignedMatch).length,
     [participants]
   )
 
@@ -151,7 +159,9 @@ export function OrganizerDashboardClient({ initialData }: Props) {
         formattedBudget ? `Budget: ${formattedBudget}` : null,
         party.location ? `Lokasi: ${party.location}` : null,
         ``,
-        `Buka link rahasia kamu di sini untuk melihat undian & isi wishlist:`,
+        isManualMode
+          ? `Buka link rahasia kamu di sini untuk input nama yang kemarin kamu dapat, masukkan email buat notif, & tulis wishlist kamu:`
+          : `Buka link rahasia kamu di sini untuk melihat undian & isi wishlist:`,
         url,
       ]
         .filter((line) => line !== null)
@@ -163,7 +173,9 @@ export function OrganizerDashboardClient({ initialData }: Props) {
       formattedBudget ? `Budget: ${formattedBudget}` : null,
       party.location ? `Location: ${party.location}` : null,
       ``,
-      `Open your private link to break the seal, see your match, and add your wishlist:`,
+      isManualMode
+        ? `Open your private link to enter who you drew offline, save your email for wishlist alerts, and add your own wishlist:`
+        : `Open your private link to break the seal, see your match, and add your wishlist:`,
       url,
     ]
       .filter((line) => line !== null)
@@ -354,14 +366,29 @@ export function OrganizerDashboardClient({ initialData }: Props) {
                   <span className="font-mono text-xs font-semibold text-muted">
                     {party.code}
                   </span>
-                  <Badge variant={party.status === 'drawn' ? 'pine' : 'brass'}>
-                    {party.status === 'drawn'
+                  <Badge variant={isManualMode ? 'pine' : party.status === 'drawn' ? 'pine' : 'brass'}>
+                    {isManualMode ? (
+                      <>
+                        <PenLine className="h-3 w-3" />
+                        {isId ? 'Mode Sudah Diundi Manual' : 'Offline Draw · Manual Match'}
+                      </>
+                    ) : party.status === 'drawn' ? (
+                      isId ? 'Nama Sudah Diundi' : 'Names Drawn'
+                    ) : isId ? (
+                      'Draft · Siap Diundi'
+                    ) : (
+                      'Draft · Setup Open'
+                    )}
+                  </Badge>
+                  <Badge variant={data.emailConfigured ? 'pine' : 'neutral'}>
+                    <Mail className="h-3 w-3" />
+                    {data.emailConfigured
                       ? isId
-                        ? 'Nama Sudah Diundi'
-                        : 'Names Drawn'
+                        ? 'Email Notif Aktif'
+                        : 'Email Alerts On'
                       : isId
-                        ? 'Draft · Siap Diundi'
-                        : 'Draft · Setup Open'}
+                        ? 'Email Mode Preview'
+                        : 'Email Preview Mode'}
                   </Badge>
                   <Badge variant="neutral">
                     <Database className="h-3 w-3" />
@@ -485,7 +512,38 @@ export function OrganizerDashboardClient({ initialData }: Props) {
 
         {/* Draw Status / CTA Card */}
         <section className="mt-6">
-          {party.status === 'draft' ? (
+          {isManualMode ? (
+            <div className="flex flex-col items-start justify-between gap-5 rounded-2xl border border-pine/20 bg-pine-soft/70 p-5 sm:flex-row sm:items-center sm:p-6">
+              <div className="space-y-2 w-full sm:max-w-2xl">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="font-semibold text-pine">
+                    {isId ? 'Progres Input Hasil Undian Manual' : 'Manual Match Input Progress'}
+                  </span>
+                  <span className="font-mono text-xs font-semibold text-pine">
+                    {assignedCount} / {participants.length}{' '}
+                    {isId ? 'sudah input pasangan' : 'matches recorded'}
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-surface">
+                  <div
+                    className="h-full rounded-full bg-pine transition-all duration-300"
+                    style={{
+                      width: `${
+                        participants.length > 0
+                          ? Math.round((assignedCount / participants.length) * 100)
+                          : 0
+                      }%`,
+                    }}
+                  />
+                </div>
+                <p className="text-xs text-muted">
+                  {isId
+                    ? 'Acara ini tidak mengundi ulang. Bagikan link pribadi tiap peserta di bawah — mereka akan memilih sendiri nama yang kemarin didapat & otomatis menerima email setiap targetnya menulis wishlist.'
+                    : 'No redraw needed. Share each private link below — participants enter who they drew offline and automatically get emailed when their giftee updates their wishlist.'}
+                </p>
+              </div>
+            </div>
+          ) : party.status === 'draft' ? (
             <div className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-crimson/20 bg-crimson-soft/65 p-5 sm:flex-row sm:items-center sm:p-6">
               <div>
                 <h2 className="font-serif text-2xl font-semibold text-ink">
@@ -603,16 +661,28 @@ export function OrganizerDashboardClient({ initialData }: Props) {
                               {isId ? 'Panitia' : 'Organizer'}
                             </Badge>
                           )}
-                          {party.status === 'drawn' && (
-                            <Badge variant={person.hasRevealed ? 'pine' : 'brass'}>
-                              {person.hasRevealed
+                          {isManualMode ? (
+                            <Badge variant={person.hasAssignedMatch ? 'pine' : 'brass'}>
+                              {person.hasAssignedMatch
                                 ? isId
-                                  ? 'Sudah Buka'
-                                  : 'Opened'
+                                  ? 'Sudah Input'
+                                  : 'Match Saved'
                                 : isId
-                                  ? 'Belum Buka'
-                                  : 'Unopened'}
+                                  ? 'Belum Input'
+                                  : 'Pending'}
                             </Badge>
+                          ) : (
+                            party.status === 'drawn' && (
+                              <Badge variant={person.hasRevealed ? 'pine' : 'brass'}>
+                                {person.hasRevealed
+                                  ? isId
+                                    ? 'Sudah Buka'
+                                    : 'Opened'
+                                  : isId
+                                    ? 'Belum Buka'
+                                    : 'Unopened'}
+                              </Badge>
+                            )
                           )}
                         </div>
                         <p className="mt-0.5 text-xs text-muted">
@@ -667,7 +737,7 @@ export function OrganizerDashboardClient({ initialData }: Props) {
                           <ExternalLink className="h-3.5 w-3.5" />
                         </Link>
 
-                        {party.status === 'draft' && !person.isOrganizer && (
+                        {(party.status === 'draft' || isManualMode) && !person.isOrganizer && (
                           <button
                             type="button"
                             onClick={() => handleRemoveParticipant(person.id)}
@@ -683,8 +753,8 @@ export function OrganizerDashboardClient({ initialData }: Props) {
                 })}
               </ul>
 
-              {/* Add Participant Form (Draft only) */}
-              {party.status === 'draft' && (
+              {/* Add Participant Form (Draft or Manual mode) */}
+              {(party.status === 'draft' || isManualMode) && (
                 <form
                   onSubmit={handleAddParticipant}
                   className="mt-5 rounded-xl border border-line bg-canvas p-4"
@@ -722,7 +792,8 @@ export function OrganizerDashboardClient({ initialData }: Props) {
 
           {/* Right: Exclusions & Party Settings */}
           <aside className="space-y-6 lg:col-span-5">
-            {/* Exclusions Card */}
+            {/* Exclusions Card (Auto-draw mode only) */}
+            {!isManualMode && (
             <div className="stationery-card rounded-2xl p-6">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-serif text-xl font-semibold text-ink">
@@ -834,6 +905,7 @@ export function OrganizerDashboardClient({ initialData }: Props) {
                 </ul>
               )}
             </div>
+            )}
 
             {/* Editable Party Details Card */}
             <form onSubmit={handleSaveSettings} className="stationery-card rounded-2xl p-6 space-y-4">

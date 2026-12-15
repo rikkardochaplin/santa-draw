@@ -8,8 +8,10 @@ import {
   ArrowRight,
   CheckCircle2,
   ClipboardPaste,
+  PenLine,
   Plus,
   ShieldBan,
+  Shuffle,
   Trash2,
   Users,
 } from 'lucide-react'
@@ -44,6 +46,7 @@ export function PartyBuilderForm() {
   const b = t.builder
 
   const [step, setStep] = useState<1 | 2 | 3>(1)
+  const [drawMode, setDrawMode] = useState<'auto' | 'manual'>('auto')
 
   // Step 1: Organizer + Participants
   const [organizerName, setOrganizerName] = useState('')
@@ -221,7 +224,7 @@ export function PartyBuilderForm() {
 
   const handleCreate = async () => {
     if (!validateStep1() || !validateStep2()) return
-    if (!isSolvable) {
+    if (drawMode === 'auto' && !isSolvable) {
       setErrorMsg(b.solvableFail)
       return
     }
@@ -241,22 +244,26 @@ export function PartyBuilderForm() {
           budgetCurrency,
           location: location.trim() || null,
           notes: notes.trim() || null,
+          drawMode,
           participants: validOthers.map((p) => ({
             name: p.name.trim(),
             email: p.email.trim() || null,
           })),
-          exclusions: exclusions
-            .filter(
-              (ex) =>
-                ex.giverIndex < allNamedPeople.length &&
-                ex.excludedReceiverIndex < allNamedPeople.length &&
-                ex.giverIndex !== ex.excludedReceiverIndex
-            )
-            .map((ex) => ({
-              giverIndex: ex.giverIndex,
-              excludedReceiverIndex: ex.excludedReceiverIndex,
-              mutual: ex.mutual,
-            })),
+          exclusions:
+            drawMode === 'manual'
+              ? []
+              : exclusions
+                  .filter(
+                    (ex) =>
+                      ex.giverIndex < allNamedPeople.length &&
+                      ex.excludedReceiverIndex < allNamedPeople.length &&
+                      ex.giverIndex !== ex.excludedReceiverIndex
+                  )
+                  .map((ex) => ({
+                    giverIndex: ex.giverIndex,
+                    excludedReceiverIndex: ex.excludedReceiverIndex,
+                    mutual: ex.mutual,
+                  })),
         }),
       })
 
@@ -272,7 +279,7 @@ export function PartyBuilderForm() {
         code: data.code,
         organizerToken: data.organizerToken,
         participantToken: data.organizerParticipantToken ?? undefined,
-        status: 'draft',
+        status: data.status === 'drawn' ? 'drawn' : 'draft',
         participantCount: data.participantCount,
         savedAt: new Date().toISOString(),
       })
@@ -313,18 +320,91 @@ export function PartyBuilderForm() {
           </Badge>
         </div>
 
+        {/* Draw Mode Switcher */}
+        <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => setDrawMode('auto')}
+            className={cn(
+              'flex items-start gap-3 rounded-xl border p-3 text-left transition-all cursor-pointer',
+              drawMode === 'auto'
+                ? 'border-crimson bg-crimson-soft/60 shadow-xs'
+                : 'border-line bg-surface hover:border-line-strong'
+            )}
+          >
+            <span
+              className={cn(
+                'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
+                drawMode === 'auto' ? 'bg-crimson text-white' : 'bg-recessed text-muted'
+              )}
+            >
+              <Shuffle className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-ink">
+                {locale === 'id' ? 'Undi Otomatis di Web' : 'Auto Draw Online'}
+              </p>
+              <p className="mt-0.5 text-[11px] leading-snug text-muted">
+                {locale === 'id'
+                  ? 'Sistem mengundi nama secara acak dengan aturan pengecualian.'
+                  : 'Randomly draw Secret Santa names with exclusion rules.'}
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setDrawMode('manual')
+              if (step === 3) setStep(2)
+            }}
+            className={cn(
+              'flex items-start gap-3 rounded-xl border p-3 text-left transition-all cursor-pointer',
+              drawMode === 'manual'
+                ? 'border-pine bg-pine-soft/75 shadow-xs'
+                : 'border-line bg-surface hover:border-line-strong'
+            )}
+          >
+            <span
+              className={cn(
+                'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
+                drawMode === 'manual' ? 'bg-pine text-white' : 'bg-recessed text-muted'
+              )}
+            >
+              <PenLine className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-ink">
+                {locale === 'id' ? 'Sudah Diundi Manual' : 'Already Drawn Offline'}
+              </p>
+              <p className="mt-0.5 text-[11px] leading-snug text-muted">
+                {locale === 'id'
+                  ? 'Tanpa undi ulang — peserta input nama yang didapat & terima email wishlist.'
+                  : 'No redraw — participants pick who they drew & get wishlist emails.'}
+              </p>
+            </div>
+          </button>
+        </div>
+
         {/* Step Navigation Pills */}
         <div
-          className="mt-5 grid grid-cols-3 gap-1.5 rounded-xl bg-recessed p-1"
+          className={cn(
+            'mt-4 grid gap-1.5 rounded-xl bg-recessed p-1',
+            drawMode === 'manual' ? 'grid-cols-2' : 'grid-cols-3'
+          )}
           role="tablist"
           aria-label="Setup steps"
         >
-          {(
-            [
-              { num: 1, label: b.tab1 },
-              { num: 2, label: b.tab2 },
-              { num: 3, label: b.tab3 },
-            ] as const
+          {(drawMode === 'manual'
+            ? ([
+                { num: 1, label: b.tab1 },
+                { num: 2, label: b.tab2 },
+              ] as const)
+            : ([
+                { num: 1, label: b.tab1 },
+                { num: 2, label: b.tab2 },
+                { num: 3, label: b.tab3 },
+              ] as const)
           ).map((item) => (
             <button
               key={item.num}
@@ -553,10 +633,20 @@ export function PartyBuilderForm() {
                 <ArrowLeft className="h-4 w-4" />
                 {b.backStep}
               </Button>
-              <Button size="lg" onClick={() => goToStep(3)}>
-                {b.nextStep}
-                <ArrowRight className="h-4 w-4" />
-              </Button>
+              {drawMode === 'manual' ? (
+                <Button size="lg" variant="pine" onClick={handleCreate} disabled={submitting}>
+                  {submitting
+                    ? b.creating
+                    : locale === 'id'
+                      ? 'Buat Acara & Link Peserta'
+                      : 'Create Party & Links'}
+                </Button>
+              ) : (
+                <Button size="lg" onClick={() => goToStep(3)}>
+                  {b.nextStep}
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              )}
             </div>
           </div>
         )}

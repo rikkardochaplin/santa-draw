@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import {
+  AlertCircle,
   Calendar,
   Check,
   CheckCircle2,
@@ -12,8 +13,10 @@ import {
   Gift,
   Heart,
   Lock,
+  Mail,
   MapPin,
   MessageCircle,
+  PenLine,
   Plus,
   Send,
   Sparkles,
@@ -57,7 +60,25 @@ export function ParticipantPortalClient({ initialData }: Props) {
   const [msgToSanta, setMsgToSanta] = useState('')
   const [sendingMsg, setSendingMsg] = useState(false)
 
+  // Email notification settings (self)
+  const [emailInput, setEmailInput] = useState(initialData.me.email ?? '')
+  const [savingEmail, setSavingEmail] = useState(false)
+  const [emailFeedback, setEmailFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(
+    null
+  )
+
+  // Manual mode pairing picker
+  const [selectedReceiverId, setSelectedReceiverId] = useState<string>(
+    initialData.giftee ? String(initialData.giftee.id) : ''
+  )
+  const [editingManualMatch, setEditingManualMatch] = useState(false)
+  const [savingManualMatch, setSavingManualMatch] = useState(false)
+  const [manualMatchError, setManualMatchError] = useState<string | null>(null)
+  const [manualMatchNotice, setManualMatchNotice] = useState<string | null>(null)
+
   const { party, me, roster, myWishlist, giftee, fromSantaMessages } = data
+  const isManualMode = party.drawMode === 'manual'
+  const otherParticipants = roster.filter((member) => member.id !== me.id)
 
   const formattedBudget = formatBudget(party.budgetAmount, party.budgetCurrency)
   const formattedDate = formatEventDate(party.eventDate, locale)
@@ -147,6 +168,94 @@ export function ParticipantPortalClient({ initialData }: Props) {
     }
   }
 
+  const handleSaveEmail = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setSavingEmail(true)
+    setEmailFeedback(null)
+    try {
+      const res = await fetch(`/api/participant/${me.accessToken}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: emailInput.trim() || null }),
+      })
+      const payload = await res.json()
+      if (!res.ok) {
+        setEmailFeedback({
+          type: 'err',
+          text: payload.error || (isId ? 'Gagal menyimpan email.' : 'Failed to save email.'),
+        })
+      } else {
+        const { emailNotification, ...portalData } = payload
+        setData(portalData)
+        setEmailInput(portalData.me.email ?? '')
+        setEmailFeedback({
+          type: 'ok',
+          text: emailNotification?.sent
+            ? isId
+              ? 'Email tersimpan! Wishlist targetmu juga langsung dikirim ke inbox kamu.'
+              : 'Email saved! Your giftee’s existing wishlist was just sent to your inbox.'
+            : isId
+              ? 'Email tersimpan! Kamu akan dapat email otomatis tiap targetmu isi wishlist.'
+              : 'Email saved! You’ll get emailed automatically when your giftee adds wishlist items.',
+        })
+      }
+    } finally {
+      setSavingEmail(false)
+    }
+  }
+
+  const handleSaveManualMatch = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const parsedId = Number(selectedReceiverId)
+    if (!Number.isInteger(parsedId) || parsedId <= 0) {
+      setManualMatchError(
+        isId ? 'Pilih dulu nama yang kemarin kamu dapat ya.' : 'Please select who you drew first.'
+      )
+      return
+    }
+
+    setSavingManualMatch(true)
+    setManualMatchError(null)
+    setManualMatchNotice(null)
+    try {
+      const res = await fetch(`/api/participant/${me.accessToken}/assignment`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          receiverId: parsedId,
+          email: emailInput.trim() || null,
+        }),
+      })
+      const payload = await res.json()
+      if (!res.ok) {
+        setManualMatchError(
+          payload.error ||
+            (isId ? 'Gagal menyimpan pilihan nama.' : 'Could not save your Secret Santa match.')
+        )
+      } else {
+        const { emailNotification, ...portalData } = payload
+        setData(portalData)
+        setEmailInput(portalData.me.email ?? '')
+        setEditingManualMatch(false)
+        if (emailNotification?.sent) {
+          setManualMatchNotice(
+            isId
+              ? 'Berhasil disimpan! Wishlist dia sudah langsung dikirim ke email kamu.'
+              : 'Match saved! Their existing wishlist has been emailed to you.'
+          )
+        } else {
+          setManualMatchNotice(
+            isId
+              ? 'Berhasil disimpan! Begitu dia menulis/mengupdate wishlist, kamu akan otomatis dapat email.'
+              : 'Match saved! As soon as they add or update their wishlist, you’ll get an email.'
+          )
+        }
+      }
+    } finally {
+      setSavingManualMatch(false)
+    }
+  }
+
   return (
     <div className="flex min-h-screen flex-col">
       <Navbar compact />
@@ -209,6 +318,69 @@ export function ParticipantPortalClient({ initialData }: Props) {
                 <p className="whitespace-pre-line leading-relaxed">{party.notes}</p>
               </div>
             )}
+
+            {/* Email Notification Strip */}
+            <form
+              onSubmit={handleSaveEmail}
+              className="mt-4 rounded-xl border border-line bg-canvas p-3.5"
+            >
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-2.5">
+                  <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-pine-soft text-pine">
+                    <Mail className="h-3.5 w-3.5" />
+                  </span>
+                  <div className="text-xs">
+                    <p className="font-semibold text-ink">
+                      {isId ? 'Email Notifikasi Wishlist' : 'Wishlist Email Alerts'}
+                    </p>
+                    <p className="text-muted">
+                      {isId
+                        ? 'Otomatis dapat email begitu target Secret Santa kamu nulis/update wishlist.'
+                        : 'Get emailed automatically whenever your giftee adds or updates their wishlist.'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 sm:w-80 shrink-0">
+                  <Input
+                    type="email"
+                    aria-label={isId ? 'Email kamu' : 'Your email'}
+                    placeholder={isId ? 'nama@email.com' : 'you@example.com'}
+                    value={emailInput}
+                    onChange={(e) => setEmailInput(e.target.value)}
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    variant="pine"
+                    disabled={savingEmail}
+                    className="shrink-0"
+                  >
+                    {savingEmail
+                      ? isId
+                        ? 'Menyimpan...'
+                        : 'Saving...'
+                      : isId
+                        ? 'Simpan'
+                        : 'Save'}
+                  </Button>
+                </div>
+              </div>
+              {emailFeedback && (
+                <p
+                  className={cn(
+                    'mt-2 flex items-center gap-1.5 text-xs font-medium',
+                    emailFeedback.type === 'ok' ? 'text-pine' : 'text-crimson'
+                  )}
+                >
+                  {emailFeedback.type === 'ok' ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span>{emailFeedback.text}</span>
+                </p>
+              )}
+            </form>
           </div>
         </section>
 
@@ -230,7 +402,15 @@ export function ParticipantPortalClient({ initialData }: Props) {
             )}
           >
             <Gift className="h-4 w-4 text-crimson" />
-            <span>{isId ? 'Undian Saya' : 'My Secret Match'}</span>
+            <span>
+              {isManualMode
+                ? isId
+                  ? 'Target Kado Saya'
+                  : 'Who I Got'
+                : isId
+                  ? 'Undian Saya'
+                  : 'My Secret Match'}
+            </span>
           </button>
 
           <button
@@ -278,6 +458,120 @@ export function ParticipantPortalClient({ initialData }: Props) {
                     <Heart className="h-4 w-4" />
                     {isId ? 'Isi Wishlist Saya Sekarang' : 'Build My Wishlist Now'}
                   </Button>
+                </div>
+              </div>
+            ) : isManualMode && (!giftee || editingManualMatch) ? (
+              /* MANUAL MODE: PICK WHO YOU DREW OFFLINE */
+              <div className="stationery-card overflow-hidden rounded-2xl border-line-strong bg-[#fdfbf7] p-6 sm:p-10">
+                <div className="mx-auto max-w-lg">
+                  <div className="text-center">
+                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-pine-soft text-pine">
+                      <PenLine className="h-5 w-5" />
+                    </div>
+                    <p className="mt-4 font-mono text-xs uppercase tracking-[0.18em] text-pine">
+                      {isId ? 'Mode Sudah Diundi Manual' : 'Offline Draw · Manual Input'}
+                    </p>
+                    <h2 className="mt-2 font-serif text-3xl font-semibold text-ink">
+                      {isId
+                        ? 'Siapa nama yang kemarin kamu dapat?'
+                        : 'Who did you draw offline?'}
+                    </h2>
+                    <p className="mt-2 text-sm leading-relaxed text-muted">
+                      {isId
+                        ? 'Pilih nama orang yang kemarin kamu dapetin saat undian. Identitasmu tetap rahasia — dan begitu dia nulis wishlist di web ini, kamu langsung dapat email otomatis!'
+                        : 'Select the person you drew. Your identity stays secret — and whenever they add or update their wishlist, you’ll automatically receive an email!'}
+                    </p>
+                  </div>
+
+                  {manualMatchError && (
+                    <div
+                      role="alert"
+                      className="mt-5 flex items-start gap-2 rounded-xl border border-crimson/25 bg-crimson-soft px-3.5 py-2.5 text-sm text-crimson"
+                    >
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <span>{manualMatchError}</span>
+                    </div>
+                  )}
+
+                  <form onSubmit={handleSaveManualMatch} className="mt-6 space-y-4">
+                    <div>
+                      <Label htmlFor="manual-giftee-select">
+                        {isId
+                          ? 'Nama yang kemarin aku dapat (target kado)'
+                          : 'Person I am Secret Santa for'}
+                      </Label>
+                      <div className="mt-1.5">
+                        <select
+                          id="manual-giftee-select"
+                          value={selectedReceiverId}
+                          onChange={(e) => setSelectedReceiverId(e.target.value)}
+                          className="h-11 w-full rounded-xl border border-line-strong bg-surface px-3.5 text-sm font-medium text-ink focus-visible:outline-none focus-visible:border-ink"
+                        >
+                          <option value="">
+                            {isId ? '— Pilih nama peserta —' : '— Select a participant —'}
+                          </option>
+                          {otherParticipants.map((person) => (
+                            <option key={person.id} value={person.id}>
+                              {person.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <Label htmlFor="manual-santa-email">
+                        {isId
+                          ? 'Email kamu (untuk terima notif wishlist otomatis)'
+                          : 'Your email (for automatic wishlist alerts)'}
+                      </Label>
+                      <div className="mt-1.5">
+                        <Input
+                          id="manual-santa-email"
+                          type="email"
+                          placeholder={isId ? 'nama@email.com' : 'you@example.com'}
+                          value={emailInput}
+                          onChange={(e) => setEmailInput(e.target.value)}
+                        />
+                      </div>
+                      <p className="mt-1 text-xs text-muted">
+                        {isId
+                          ? 'Begitu target kamu menulis wishlist, detailnya langsung masuk ke email ini.'
+                          : 'As soon as they write their wishlist, it will be emailed straight to this address.'}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+                      {editingManualMatch && giftee && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => {
+                            setEditingManualMatch(false)
+                            setManualMatchError(null)
+                            setSelectedReceiverId(String(giftee.id))
+                          }}
+                        >
+                          {isId ? 'Batal' : 'Cancel'}
+                        </Button>
+                      )}
+                      <Button
+                        type="submit"
+                        size="lg"
+                        variant="pine"
+                        disabled={savingManualMatch || !selectedReceiverId}
+                      >
+                        <Check className="h-4 w-4" />
+                        {savingManualMatch
+                          ? isId
+                            ? 'Menyimpan...'
+                            : 'Saving...'
+                          : isId
+                            ? 'Simpan & Lihat Wishlist-nya'
+                            : 'Save & View Their Wishlist'}
+                      </Button>
+                    </div>
+                  </form>
                 </div>
               </div>
             ) : !giftee ? (
@@ -342,24 +636,47 @@ export function ParticipantPortalClient({ initialData }: Props) {
                       <span className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-crimson">
                         {isId ? 'Target Kado Rahasia Kamu' : 'Your Secret Santa Match'}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setHideMatchName((v) => !v)}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-ink cursor-pointer"
-                      >
-                        {hideMatchName ? (
-                          <>
-                            <Eye className="h-3.5 w-3.5" />
-                            {isId ? 'Tampilkan' : 'Show name'}
-                          </>
-                        ) : (
-                          <>
-                            <EyeOff className="h-3.5 w-3.5" />
-                            {isId ? 'Sembunyikan' : 'Hide name'}
-                          </>
+                      <div className="flex items-center gap-3">
+                        {isManualMode && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedReceiverId(String(giftee.id))
+                              setManualMatchError(null)
+                              setEditingManualMatch(true)
+                            }}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-pine hover:underline cursor-pointer"
+                          >
+                            <PenLine className="h-3 w-3" />
+                            {isId ? 'Ganti nama' : 'Change'}
+                          </button>
                         )}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => setHideMatchName((v) => !v)}
+                          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-ink cursor-pointer"
+                        >
+                          {hideMatchName ? (
+                            <>
+                              <Eye className="h-3.5 w-3.5" />
+                              {isId ? 'Tampilkan' : 'Show name'}
+                            </>
+                          ) : (
+                            <>
+                              <EyeOff className="h-3.5 w-3.5" />
+                              {isId ? 'Sembunyikan' : 'Hide name'}
+                            </>
+                          )}
+                        </button>
+                      </div>
                     </div>
+
+                    {manualMatchNotice && (
+                      <div className="flex items-center gap-2 border-b border-pine/20 bg-pine-soft/75 px-6 py-2.5 text-xs font-medium text-pine">
+                        <CheckCircle2 className="h-4 w-4 shrink-0" />
+                        <span>{manualMatchNotice}</span>
+                      </div>
+                    )}
 
                     <div className="p-6 sm:p-8 text-center">
                       <p className="text-sm text-muted">
@@ -578,8 +895,8 @@ export function ParticipantPortalClient({ initialData }: Props) {
                     </h2>
                     <p className="mt-0.5 text-xs text-muted">
                       {isId
-                        ? 'Bantu Secret Santa-mu memilih kado yang pasti kamu suka.'
-                        : 'Give your Secret Santa helpful hints — they can see updates immediately.'}
+                        ? 'Begitu kamu menambah wishlist di sini, Secret Santa kamu otomatis dapat email (identitasnya tetap rahasia!).'
+                        : 'Whenever you add items here, your Secret Santa automatically receives an email alert (their identity stays secret!).'}
                     </p>
                   </div>
                   <Button

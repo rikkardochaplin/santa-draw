@@ -9,9 +9,11 @@ import {
   wishlistItems,
 } from '@/db/schema'
 import { checkSolvability } from '@/lib/draw-engine'
+import { isEmailConfigured } from '@/lib/email'
 
 export interface OrganizerDashboardPayload {
   dbMode: 'neon' | 'pglite'
+  emailConfigured: boolean
   party: {
     id: number
     code: string
@@ -24,6 +26,7 @@ export interface OrganizerDashboardPayload {
     budgetCurrency: string
     location: string | null
     notes: string | null
+    drawMode: 'auto' | 'manual'
     status: 'draft' | 'drawn'
     drawnAt: string | null
     createdAt: string
@@ -35,6 +38,7 @@ export interface OrganizerDashboardPayload {
     isOrganizer: boolean
     accessToken: string
     hasRevealed: boolean
+    hasAssignedMatch: boolean
     revealedAt: string | null
     wishlistCount: number
   }>
@@ -87,6 +91,14 @@ export async function getOrganizerDashboardData(
     wishlistCounts.set(row.participantId, (wishlistCounts.get(row.participantId) ?? 0) + 1)
   }
 
+  // Track which participants have recorded their assignment (without ever exposing receiverId!)
+  const giverRows = await db
+    .select({ giverId: assignments.giverId })
+    .from(assignments)
+    .where(eq(assignments.partyId, party.id))
+
+  const assignedGiverIds = new Set<number>(giverRows.map((r) => r.giverId))
+
   const solvability = checkSolvability(
     partyParticipants.map((p) => p.id),
     partyExclusions.map((e) => ({
@@ -97,6 +109,7 @@ export async function getOrganizerDashboardData(
 
   return {
     dbMode: getDbMode(),
+    emailConfigured: isEmailConfigured(),
     party: {
       id: party.id,
       code: party.code,
@@ -109,6 +122,7 @@ export async function getOrganizerDashboardData(
       budgetCurrency: party.budgetCurrency,
       location: party.location,
       notes: party.notes,
+      drawMode: (party.drawMode === 'manual' ? 'manual' : 'auto') as 'auto' | 'manual',
       status: party.status as 'draft' | 'drawn',
       drawnAt: party.drawnAt ? party.drawnAt.toISOString() : null,
       createdAt: party.createdAt.toISOString(),
@@ -120,6 +134,7 @@ export async function getOrganizerDashboardData(
       isOrganizer: p.isOrganizer,
       accessToken: p.accessToken,
       hasRevealed: p.revealedAt !== null,
+      hasAssignedMatch: assignedGiverIds.has(p.id),
       revealedAt: p.revealedAt ? p.revealedAt.toISOString() : null,
       wishlistCount: wishlistCounts.get(p.id) ?? 0,
     })),
@@ -142,6 +157,7 @@ export interface ParticipantPortalPayload {
     budgetCurrency: string
     location: string | null
     notes: string | null
+    drawMode: 'auto' | 'manual'
     status: 'draft' | 'drawn'
     drawnAt: string | null
   }
@@ -330,6 +346,7 @@ export async function getParticipantPortalData(
       budgetCurrency: party.budgetCurrency,
       location: party.location,
       notes: party.notes,
+      drawMode: (party.drawMode === 'manual' ? 'manual' : 'auto') as 'auto' | 'manual',
       status: party.status as 'draft' | 'drawn',
       drawnAt: party.drawnAt ? party.drawnAt.toISOString() : null,
     },

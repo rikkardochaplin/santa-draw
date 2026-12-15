@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { participants, wishlistItems } from '@/db/schema'
+import { notifySantaOfGifteeWishlist } from '@/lib/email'
 import { getParticipantPortalData } from '@/lib/party-service'
 import { normalizeOptionalText, sanitizeOptionalUrl } from '@/lib/security'
 import { createWishlistItemSchema } from '@/lib/validation'
@@ -32,12 +33,25 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: 'Participant not found' }, { status: 404 })
     }
 
-    await db.insert(wishlistItems).values({
-      participantId: me.id,
+    const newItem = {
       title: parsed.data.title,
       url: sanitizeOptionalUrl(parsed.data.url),
       priceHint: normalizeOptionalText(parsed.data.priceHint),
       notes: normalizeOptionalText(parsed.data.notes),
+    }
+
+    await db.insert(wishlistItems).values({
+      participantId: me.id,
+      ...newItem,
+    })
+
+    // Notify this participant's Secret Santa via email (never leaks Santa identity to giftee)
+    await notifySantaOfGifteeWishlist({
+      partyId: me.partyId,
+      gifteeParticipantId: me.id,
+      reason: 'item_added',
+      highlightItem: newItem,
+      origin: request.nextUrl.origin,
     })
 
     const data = await getParticipantPortalData(token)

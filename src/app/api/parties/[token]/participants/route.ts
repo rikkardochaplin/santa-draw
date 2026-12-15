@@ -31,7 +31,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: 'Party not found' }, { status: 404 })
     }
 
-    if (party.status === 'drawn') {
+    if (party.status === 'drawn' && party.drawMode !== 'manual') {
       return NextResponse.json(
         { error: 'Cannot add participants after names have been drawn. Reset/redraw to change the list.' },
         { status: 409 }

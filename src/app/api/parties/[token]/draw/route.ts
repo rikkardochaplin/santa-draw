@@ -25,6 +25,13 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: 'Party not found' }, { status: 404 })
     }
 
+    if (party.drawMode === 'manual') {
+      return NextResponse.json(
+        { error: 'This party is in manual pairing mode — participants enter who they drew themselves.' },
+        { status: 409 }
+      )
+    }
+
     const partyParticipants = await db
       .select()
       .from(participants)

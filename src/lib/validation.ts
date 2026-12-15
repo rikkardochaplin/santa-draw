@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 export const SUPPORTED_CURRENCIES = ['IDR', 'USD', 'EUR', 'GBP', 'SGD', 'AUD', 'MYR', 'JPY'] as const
+export const DRAW_MODES = ['auto', 'manual'] as const
 
 const safeOptionalEmail = z
   .string()
@@ -30,6 +31,7 @@ export const createPartySchema = z.object({
   budgetCurrency: z.enum(SUPPORTED_CURRENCIES).default('IDR'),
   location: z.string().trim().max(160).optional().nullable(),
   notes: z.string().trim().max(1200).optional().nullable(),
+  drawMode: z.enum(DRAW_MODES).default('auto'),
   participants: z
     .array(
       z.object({
@@ -59,6 +61,7 @@ export const updatePartySchema = z.object({
   budgetCurrency: z.enum(SUPPORTED_CURRENCIES).optional(),
   location: z.string().trim().max(160).optional().nullable(),
   notes: z.string().trim().max(1200).optional().nullable(),
+  drawMode: z.enum(DRAW_MODES).default('auto'),
 })
 
 export const addParticipantSchema = z.object({
@@ -94,6 +97,15 @@ export const updateWishlistItemSchema = z.object({
 export const sendMessageSchema = z.object({
   channel: z.enum(['to_giftee', 'to_santa']),
   body: z.string().trim().min(1, 'Message cannot be empty').max(600),
+})
+
+export const setManualAssignmentSchema = z.object({
+  receiverId: z.number().int().positive(),
+  email: safeOptionalEmail,
+})
+
+export const updateSelfProfileSchema = z.object({
+  email: safeOptionalEmail,
 })
 
 export function parseBudgetAmount(raw: string | number | null | undefined): string | null {

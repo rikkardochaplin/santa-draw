@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { and, eq } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { participants, wishlistItems } from '@/db/schema'
+import { notifySantaOfGifteeWishlist } from '@/lib/email'
 import { getParticipantPortalData } from '@/lib/party-service'
 import { normalizeOptionalText, sanitizeOptionalUrl } from '@/lib/security'
 import { updateWishlistItemSchema } from '@/lib/validation'
@@ -43,22 +44,34 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: 'Wishlist item not found' }, { status: 404 })
     }
 
+    const updatedFields = {
+      title: parsed.data.title ?? existing.title,
+      url: parsed.data.url !== undefined ? sanitizeOptionalUrl(parsed.data.url) : existing.url,
+      priceHint:
+        parsed.data.priceHint !== undefined
+          ? normalizeOptionalText(parsed.data.priceHint)
+          : existing.priceHint,
+      notes:
+        parsed.data.notes !== undefined
+          ? normalizeOptionalText(parsed.data.notes)
+          : existing.notes,
+    }
+
     await db
       .update(wishlistItems)
       .set({
-        title: parsed.data.title ?? existing.title,
-        url: parsed.data.url !== undefined ? sanitizeOptionalUrl(parsed.data.url) : existing.url,
-        priceHint:
-          parsed.data.priceHint !== undefined
-            ? normalizeOptionalText(parsed.data.priceHint)
-            : existing.priceHint,
-        notes:
-          parsed.data.notes !== undefined
-            ? normalizeOptionalText(parsed.data.notes)
-            : existing.notes,
+        ...updatedFields,
         updatedAt: new Date(),
       })
       .where(eq(wishlistItems.id, existing.id))
+
+    await notifySantaOfGifteeWishlist({
+      partyId: me.partyId,
+      gifteeParticipantId: me.id,
+      reason: 'item_updated',
+      highlightItem: updatedFields,
+      origin: request.nextUrl.origin,
+    })
 
     const data = await getParticipantPortalData(token)
     return NextResponse.json(data)

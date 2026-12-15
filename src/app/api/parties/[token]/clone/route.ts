@@ -51,7 +51,9 @@ export async function POST(_request: NextRequest, { params }: RouteParams) {
         budgetCurrency: source.budgetCurrency,
         location: source.location,
         notes: source.notes,
-        status: 'draft',
+        drawMode: source.drawMode,
+        status: source.drawMode === 'manual' ? 'drawn' : 'draft',
+        drawnAt: source.drawMode === 'manual' ? new Date() : null,
       })
       .returning()
 

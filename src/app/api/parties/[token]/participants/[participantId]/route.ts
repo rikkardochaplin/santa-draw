@@ -81,7 +81,7 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: 'Party not found' }, { status: 404 })
     }
 
-    if (party.status === 'drawn') {
+    if (party.status === 'drawn' && party.drawMode !== 'manual') {
       return NextResponse.json(
         { error: 'Cannot remove participants after names have been drawn.' },
         { status: 409 }
